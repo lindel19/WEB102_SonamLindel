@@ -1,0 +1,72 @@
+#%RAML 1.0
+title: Book Library API
+version: v1
+baseUri: http://localhost:3000/api/{version}
+mediaType: application/json
+
+types:
+  Book:
+    type: object
+    properties:
+      id: integer
+      title: string
+      author: string
+      genre?: string
+      publishedYear?: integer
+
+/books:
+  get:
+    description: Get all books
+    responses:
+      200:
+        body:
+          application/json:
+            type: Book[]
+
+  post:
+    description: Add a new book
+    body:
+      application/json:
+        type: Book
+    responses:
+      201:
+        body:
+          application/json:
+            type: Book
+
+/books/{id}:
+  uriParameters:
+    id: integer
+
+  get:
+    description: Get book by ID
+    responses:
+      200:
+        body:
+          application/json:
+            type: Book
+      404:
+        body:
+          application/json:
+            example:
+              message: Book not found
+
+  put:
+    description: Update book
+    body:
+      application/json:
+        type: Book
+    responses:
+      200:
+        body:
+          application/json:
+            type: Book
+
+  delete:
+    description: Delete book
+    responses:
+      200:
+        body:
+          application/json:
+            example:
+              message: Book deleted

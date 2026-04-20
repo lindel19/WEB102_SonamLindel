@@ -3,50 +3,62 @@ const cors = require('cors');
 const morgan = require('morgan');
 const bodyParser = require('body-parser');
 
-//Import routes
-const videoRoutes = require('./routes/videoRoutes');
-const userRoutes = require('./routes/userRoutes');
-const commentRoutes = require('./routes/commentRoutes');
+const videoRoutes = require('./routes/videos');
+const userRoutes = require('./routes/users');
+const commentRoutes = require('./routes/comments');
 
-//Initialize Express app
 const app = express();
 
-//Middleware
-app.use(morgan('dev')); // Logging
-app.use(cors()); // Enable CORS for all routes
-app.use(bodyParser.json()); // Parse JSON bodies
-app.use(bodyParser.urlencoded({ extended: true })); // Parse URL-encoded bodies
+// Middleware
+app.use(morgan('dev'));
+app.use(cors());
+app.use(bodyParser.json());
+app.use(bodyParser.urlencoded({ extended: true }));
 
+// Accept only JSON
 app.use((req, res, next) => {
-    //check if the client accepts json
-    if (!req.accepts('application/json')) {
-        return res.status(406).json({ error: 'Not Acceptable', message: 'this API only supports application/json responses' });
-    }
+  if (
+    req.method === 'GET' ||
+    req.method === 'DELETE' ||
+    req.is('application/json')
+  ) {
+    return next();
+  }
 
-//set the content type header for responses
-    res.setHeader('Content-Type', 'application/json');
-    next();
+  return res.status(415).json({
+    error: 'Not Acceptable',
+    message: 'This API only supports application/json'
+  });
 });
 
-// API routes
+// Set response type
+app.use((req, res, next) => {
+  res.setHeader('Content-Type', 'application/json');
+  next();
+});
+
+// Routes
 app.use('/api/videos', videoRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/comments', commentRoutes);
 
-//Root route
+// Root route
 app.get('/', (req, res) => {
-    res.json({ message: 'Welcome to tiktok API' });
+  res.status(200).json({ message: 'Welcome to TikTok API' });
 });
 
-//404 error handling
-app.use((req, res, next) => {
-    res.status(404).json({ error: 'Not Found'});
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({ error: 'Route not found' });
 });
 
-//Error handling
+// Error handler
 app.use((err, req, res, next) => {
-    console.error(err.stack);
-    res.status(500).json({ error: 'Internal Server Error', message: process.env.NODE_ENV === 'development' ? err.message : 'An unexpected error occurred' });
+  console.error(err.stack);
+  res.status(500).json({
+    error: 'Internal Server Error',
+    message: process.env.NODE_ENV === 'development' ? err.message : undefined
+  });
 });
 
 module.exports = app;
