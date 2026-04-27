@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int       @id @default(autoincrement())
+  username  String    @unique
+  email     String    @unique
+  password  String
+
+  videos    Video[]
+  comments  Comment[]
+  likes     Like[]
+
+  followers Follow[] @relation("followers")
+  following Follow[] @relation("following")
+}
+
+model Video {
+  id        Int       @id @default(autoincrement())
+  caption   String
+  videoUrl  String
+  userId    Int
+
+  user      User      @relation(fields: [userId], references: [id])
+  comments  Comment[]
+  likes     Like[]
+}
+
+model Comment {
+  id        Int       @id @default(autoincrement())
+  text      String
+  userId    Int
+  videoId   Int
+
+  user      User      @relation(fields: [userId], references: [id])
+  video     Video     @relation(fields: [videoId], references: [id])
+}
+
+model Like {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  videoId   Int
+
+  user      User      @relation(fields: [userId], references: [id])
+  video     Video     @relation(fields: [videoId], references: [id])
+}
+
+model Follow {
+  id          Int @id @default(autoincrement())
+  followerId Int
+  followingId Int
+
+  follower   User @relation("following", fields: [followerId], references: [id])
+  following  User @relation("followers", fields: [followingId], references: [id])
+
+  @@unique([followerId, followingId])
+}

@@ -1,169 +1,182 @@
-const dataStore = require('../models');
+const prisma = require("../lib/prisma");
 
 // GET all videos
-const getAllVideos = (req, res) => {
-  res.status(200).json(dataStore.videos);
+const getAllVideos = async (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit) || 5;
+    const cursor = req.query.cursor ? parseInt(req.query.cursor) : undefined;
+
+    const videos = await prisma.video.findMany({
+      take: limit + 1,
+      ...(cursor && {
+        cursor: { id: cursor },
+        skip: 1,
+      }),
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            email: true,
+          },
+        },
+        comments: true,
+        likes: true,
+      },
+      orderBy: {
+        id: "desc",
+      },
+    });
+
+    let nextCursor = null;
+    let hasNextPage = false;
+
+    if (videos.length > limit) {
+      const nextItem = videos.pop();
+      nextCursor = nextItem.id;
+      hasNextPage = true;
+    }
+
+    res.status(200).json({
+      videos,
+      nextCursor,
+      hasNextPage,
+    });
+  } catch (error) {
+    console.error("getAllVideos error:", error);
+    res.status(500).json({ error: "Failed to fetch videos" });
+  }
 };
 
 // GET video by ID
-const getVideoById = (req, res) => {
-  const videoId = parseInt(req.params.id);
-  const video = dataStore.videos.find(v => v.id === videoId);
+const getVideoById = async (req, res) => {
+  try {
+    const videoId = parseInt(req.params.id);
 
-  if (!video) {
-    return res.status(404).json({ error: 'Video not found' });
+    const video = await prisma.video.findUnique({
+      where: { id: videoId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    if (!video) {
+      return res.status(404).json({ error: "Video not found" });
+    }
+
+    res.status(200).json(video);
+  } catch (error) {
+    console.error("getVideoById error:", error);
+    res.status(500).json({ error: "Failed to fetch video" });
   }
-
-  res.status(200).json(video);
 };
 
 // POST create a new video
-const createVideo = (req, res) => {
-  const { title, description, url, userId } = req.body;
+const createVideo = async (req, res) => {
+  try {
+    const { caption, videoUrl, userId } = req.body;
 
-  if (!title || !url || !userId) {
-    return res.status(400).json({ error: 'Required fields missing' });
+    if (!caption || !videoUrl || !userId) {
+      return res.status(400).json({ error: "caption, videoUrl and userId are required" });
+    }
+
+    const userExists = await prisma.user.findUnique({
+      where: { id: parseInt(userId) },
+    });
+
+    if (!userExists) {
+      return res.status(404).json({ error: "User does not exist" });
+    }
+
+    const newVideo = await prisma.video.create({
+      data: {
+        caption,
+        videoUrl,
+        userId: parseInt(userId),
+      },
+    });
+
+    res.status(201).json(newVideo);
+  } catch (error) {
+    console.error("createVideo error:", error);
+    res.status(500).json({ error: "Failed to create video" });
   }
-
-  const userExists = dataStore.users.some(user => user.id === parseInt(userId));
-  if (!userExists) {
-    return res.status(404).json({ error: 'User does not exist' });
-  }
-
-  const newVideo = {
-    id: dataStore.nextIds.videos++,
-    title,
-    description: description || '',
-    url,
-    userId: parseInt(userId),
-    likes: [],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  };
-
-  dataStore.videos.push(newVideo);
-  res.status(201).json(newVideo);
 };
 
 // PUT update video
-const updateVideo = (req, res) => {
-  const videoId = parseInt(req.params.id);
-  const videoIndex = dataStore.videos.findIndex(v => v.id === videoId);
+const updateVideo = async (req, res) => {
+  try {
+    const videoId = parseInt(req.params.id);
+    const { caption, videoUrl } = req.body;
 
-  if (videoIndex === -1) {
-    return res.status(404).json({ error: 'Video not found' });
+    const existingVideo = await prisma.video.findUnique({
+      where: { id: videoId },
+    });
+
+    if (!existingVideo) {
+      return res.status(404).json({ error: "Video not found" });
+    }
+
+    const updatedVideo = await prisma.video.update({
+      where: { id: videoId },
+      data: {
+        caption: caption ?? existingVideo.caption,
+        videoUrl: videoUrl ?? existingVideo.videoUrl,
+      },
+    });
+
+    res.status(200).json(updatedVideo);
+  } catch (error) {
+    console.error("updateVideo error:", error);
+    res.status(500).json({ error: "Failed to update video" });
   }
-
-  const { title, description, url } = req.body;
-  const video = dataStore.videos[videoIndex];
-
-  if (title !== undefined) video.title = title;
-  if (description !== undefined) video.description = description;
-  if (url !== undefined) video.url = url;
-
-  video.updatedAt = new Date().toISOString();
-
-  res.status(200).json(video);
 };
 
 // DELETE video
-const deleteVideo = (req, res) => {
-  const videoId = parseInt(req.params.id);
-  const videoIndex = dataStore.videos.findIndex(v => v.id === videoId);
+const deleteVideo = async (req, res) => {
+  try {
+    const videoId = parseInt(req.params.id);
 
-  if (videoIndex === -1) {
-    return res.status(404).json({ error: 'Video not found' });
+    const existingVideo = await prisma.video.findUnique({
+      where: { id: videoId },
+    });
+
+    if (!existingVideo) {
+      return res.status(404).json({ error: "Video not found" });
+    }
+
+    await prisma.video.delete({
+      where: { id: videoId },
+    });
+
+    res.status(204).end();
+  } catch (error) {
+    console.error("deleteVideo error:", error);
+    res.status(500).json({ error: "Failed to delete video" });
   }
-
-  dataStore.videos.splice(videoIndex, 1);
-
-  // also remove comments linked to this video
-  dataStore.comments = dataStore.comments.filter(c => c.videoId !== videoId);
-
-  res.status(204).end();
 };
 
-// GET video comments
-const getVideoComments = (req, res) => {
-  const videoId = parseInt(req.params.id);
-  const video = dataStore.videos.find(v => v.id === videoId);
 
-  if (!video) {
-    return res.status(404).json({ error: 'Video not found' });
-  }
-
-  const comments = dataStore.comments.filter(c => c.videoId === videoId);
-  res.status(200).json(comments);
+const getVideoComments = async (req, res) => {
+  res.status(200).json([]);
 };
 
-// GET video likes
-const getVideoLikes = (req, res) => {
-  const videoId = parseInt(req.params.id);
-  const video = dataStore.videos.find(v => v.id === videoId);
-
-  if (!video) {
-    return res.status(404).json({ error: 'Video not found' });
-  }
-
-  const likedUsers = video.likes
-    .map(userId => dataStore.users.find(user => user.id === userId))
-    .filter(Boolean);
-
-  res.status(200).json(likedUsers);
+const getVideoLikes = async (req, res) => {
+  res.status(200).json([]);
 };
 
-// POST like video
-const likeVideo = (req, res) => {
-  const videoId = parseInt(req.params.id);
-  const { userId } = req.body;
-
-  if (!userId) {
-    return res.status(400).json({ error: 'userId is required' });
-  }
-
-  const userIdInt = parseInt(userId);
-  const video = dataStore.videos.find(v => v.id === videoId);
-  const user = dataStore.users.find(u => u.id === userIdInt);
-
-  if (!video) {
-    return res.status(404).json({ error: 'Video not found' });
-  }
-
-  if (!user) {
-    return res.status(404).json({ error: 'User not found' });
-  }
-
-  if (video.likes.includes(userIdInt)) {
-    return res.status(409).json({ error: 'User already liked this video' });
-  }
-
-  video.likes.push(userIdInt);
-  res.status(201).json({ message: 'Video liked successfully' });
+const likeVideo = async (req, res) => {
+  res.status(200).json({ message: "Like feature not added yet" });
 };
 
-// DELETE unlike video
-const unLikeVideo = (req, res) => {
-  const videoId = parseInt(req.params.id);
-  const { userId } = req.body;
-
-  if (!userId) {
-    return res.status(400).json({ error: 'userId is required' });
-  }
-
-  const userIdInt = parseInt(userId);
-  const video = dataStore.videos.find(v => v.id === videoId);
-
-  if (!video) {
-    return res.status(404).json({ error: 'Video not found' });
-  }
-
-  const likeIndex = video.likes.indexOf(userIdInt);
-  if (likeIndex === -1) {
-    return res.status(404).json({ error: 'Like not found' });
-  }
-
-  video.likes.splice(likeIndex, 1);
-  res.status(204).end();
+const unLikeVideo = async (req, res) => {
+  res.status(200).json({ message: "Unlike feature not added yet" });
 };
 
 module.exports = {
@@ -175,5 +188,5 @@ module.exports = {
   getVideoComments,
   getVideoLikes,
   likeVideo,
-  unLikeVideo
+  unLikeVideo,
 };

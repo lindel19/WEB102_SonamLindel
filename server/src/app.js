@@ -6,14 +6,15 @@ const bodyParser = require('body-parser');
 const videoRoutes = require('./routes/videos');
 const userRoutes = require('./routes/users');
 const commentRoutes = require('./routes/comments');
+const authRoutes = require('./routes/authRoutes');
 
 const app = express();
 
 // Middleware
 app.use(morgan('dev'));
 app.use(cors());
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 // Accept only JSON
 app.use((req, res, next) => {
@@ -41,6 +42,7 @@ app.use((req, res, next) => {
 app.use('/api/videos', videoRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/comments', commentRoutes);
+app.use('/api/auth', authRoutes);
 
 // Root route
 app.get('/', (req, res) => {

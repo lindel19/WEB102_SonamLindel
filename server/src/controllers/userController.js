@@ -1,216 +1,157 @@
-const dataStore = require('../models');
+const prisma = require("../lib/prisma");
 
 // GET all users
-const getAllUsers = (req, res) => {
-  res.status(200).json(dataStore.users);
+const getAllUsers = async (req, res) => {
+  try {
+    const users = await prisma.user.findMany({
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        videos: true,
+      },
+    });
+
+    res.status(200).json(users);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Failed to fetch users" });
+  }
 };
 
 // GET user by ID
-const getUserById = (req, res) => {
-  const userId = parseInt(req.params.id);
-  const user = dataStore.users.find(u => u.id === userId);
+const getUserById = async (req, res) => {
+  try {
+    const userId = parseInt(req.params.id);
 
-  if (!user) {
-    return res.status(404).json({ error: 'User not found' });
-  }
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        videos: true,
+      },
+    });
 
-  res.status(200).json(user);
-};
-
-// POST create user
-const createUser = (req, res) => {
-  const { username, email, name } = req.body;
-
-  if (!username || !email) {
-    return res.status(400).json({ error: 'Required fields missing' });
-  }
-
-  const usernameExists = dataStore.users.some(user => user.username === username);
-  const emailExists = dataStore.users.some(user => user.email === email);
-
-  if (usernameExists) {
-    return res.status(409).json({ error: 'Username already taken' });
-  }
-
-  if (emailExists) {
-    return res.status(409).json({ error: 'Email already registered' });
-  }
-
-  const newUser = {
-    id: dataStore.nextIds.users++,
-    username,
-    email,
-    name: name || username,
-    followers: [],
-    following: [],
-    createdAt: new Date().toISOString()
-  };
-
-  dataStore.users.push(newUser);
-  res.status(201).json(newUser);
-};
-
-// PUT update user
-const updateUser = (req, res) => {
-  const userId = parseInt(req.params.id);
-  const userIndex = dataStore.users.findIndex(u => u.id === userId);
-
-  if (userIndex === -1) {
-    return res.status(404).json({ error: 'User not found' });
-  }
-
-  const { name, email } = req.body;
-  const user = dataStore.users[userIndex];
-
-  if (name !== undefined) {
-    user.name = name;
-  }
-
-  if (email !== undefined) {
-    const emailExists = dataStore.users.some(
-      u => u.email === email && u.id !== userId
-    );
-
-    if (emailExists) {
-      return res.status(409).json({ error: 'Email already registered' });
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
     }
 
-    user.email = email;
+    res.status(200).json(user);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Failed to fetch user" });
   }
-
-  user.updatedAt = new Date().toISOString();
-
-  res.status(200).json(user);
 };
 
-// DELETE user
-const deleteUser = (req, res) => {
-  const userId = parseInt(req.params.id);
-  const userIndex = dataStore.users.findIndex(u => u.id === userId);
+// FOLLOW
+const followUser = async (req, res) => {
+  try {
+    const followingId = parseInt(req.params.id);
+    const { followerId } = req.body;
 
-  if (userIndex === -1) {
-    return res.status(404).json({ error: 'User not found' });
+    if (!followerId) {
+      return res.status(400).json({ error: "followerId required" });
+    }
+
+    if (parseInt(followerId) === followingId) {
+      return res.status(400).json({ error: "Cannot follow yourself" });
+    }
+
+    const follow = await prisma.follow.create({
+      data: {
+        followerId: parseInt(followerId),
+        followingId,
+      },
+    });
+
+    res.status(201).json({ message: "Followed", follow });
+  } catch (error) {
+    if (error.code === "P2002") {
+      return res.status(409).json({ error: "Already following" });
+    }
+
+    console.error(error);
+    res.status(500).json({ error: "Follow failed" });
   }
-
-  dataStore.users.splice(userIndex, 1);
-
-  // remove user's videos and comments
-  dataStore.videos = dataStore.videos.filter(v => v.userId !== userId);
-  dataStore.comments = dataStore.comments.filter(c => c.userId !== userId);
-
-  // remove from followers/following arrays
-  dataStore.users.forEach(user => {
-    user.followers = user.followers.filter(id => id !== userId);
-    user.following = user.following.filter(id => id !== userId);
-  });
-
-  res.status(204).end();
 };
 
-// GET user videos
-const getUserVideos = (req, res) => {
-  const userId = parseInt(req.params.id);
-  const user = dataStore.users.find(u => u.id === userId);
+// UNFOLLOW
+const unfollowUser = async (req, res) => {
+  try {
+    const followingId = parseInt(req.params.id);
+    const { followerId } = req.body;
 
-  if (!user) {
-    return res.status(404).json({ error: 'User not found' });
+    const deleted = await prisma.follow.deleteMany({
+      where: {
+        followerId: parseInt(followerId),
+        followingId,
+      },
+    });
+
+    if (deleted.count === 0) {
+      return res.status(404).json({ error: "Follow not found" });
+    }
+
+    res.json({ message: "Unfollowed" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unfollow failed" });
   }
-
-  const videos = dataStore.videos.filter(v => v.userId === userId);
-  res.status(200).json(videos);
 };
 
-// GET user followers
-const getUserFollowers = (req, res) => {
-  const userId = parseInt(req.params.id);
-  const user = dataStore.users.find(u => u.id === userId);
+// GET FOLLOWERS
+const getFollowers = async (req, res) => {
+  try {
+    const userId = parseInt(req.params.id);
 
-  if (!user) {
-    return res.status(404).json({ error: 'User not found' });
+    const followers = await prisma.follow.findMany({
+      where: { followingId: userId },
+      include: {
+        follower: true,
+      },
+    });
+
+    res.json(followers);
+  } catch (error) {
+    res.status(500).json({ error: "Failed to fetch followers" });
   }
-
-  const followers = user.followers
-    .map(followerId => dataStore.users.find(u => u.id === followerId))
-    .filter(Boolean);
-
-  res.status(200).json(followers);
 };
 
-// POST follow user
-const followUser = (req, res) => {
-  const userToFollowId = parseInt(req.params.id);
-  const { followerId } = req.body;
+// GET FOLLOWING FEED
+const getFollowingFeed = async (req, res) => {
+  try {
+    const userId = parseInt(req.params.id);
 
-  if (!followerId) {
-    return res.status(400).json({ error: 'followerId is required' });
+    const following = await prisma.follow.findMany({
+      where: { followerId: userId },
+      select: { followingId: true },
+    });
+
+    const ids = following.map(f => f.followingId);
+
+    const videos = await prisma.video.findMany({
+      where: {
+        userId: { in: ids },
+      },
+      include: {
+        user: true,
+      },
+      orderBy: {
+        id: "desc",
+      },
+    });
+
+    res.json(videos);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Feed failed" });
   }
-
-  const followerIdInt = parseInt(followerId);
-
-  const userToFollow = dataStore.users.find(u => u.id === userToFollowId);
-  const follower = dataStore.users.find(u => u.id === followerIdInt);
-
-  if (!userToFollow) {
-    return res.status(404).json({ error: 'User to follow not found' });
-  }
-
-  if (!follower) {
-    return res.status(404).json({ error: 'Follower not found' });
-  }
-
-  if (userToFollowId === followerIdInt) {
-    return res.status(400).json({ error: 'Users cannot follow themselves' });
-  }
-
-  if (userToFollow.followers.includes(followerIdInt)) {
-    return res.status(409).json({ error: 'Already following this user' });
-  }
-
-  userToFollow.followers.push(followerIdInt);
-  follower.following.push(userToFollowId);
-
-  res.status(201).json({ message: 'User followed successfully' });
-};
-
-// DELETE unfollow user
-const unfollowUser = (req, res) => {
-  const userToUnfollowId = parseInt(req.params.id);
-  const { followerId } = req.body;
-
-  if (!followerId) {
-    return res.status(400).json({ error: 'followerId is required' });
-  }
-
-  const followerIdInt = parseInt(followerId);
-
-  const userToUnfollow = dataStore.users.find(u => u.id === userToUnfollowId);
-  const follower = dataStore.users.find(u => u.id === followerIdInt);
-
-  if (!userToUnfollow || !follower) {
-    return res.status(404).json({ error: 'User not found' });
-  }
-
-  const followerIndex = userToUnfollow.followers.indexOf(followerIdInt);
-  const followingIndex = follower.following.indexOf(userToUnfollowId);
-
-  if (followerIndex === -1 || followingIndex === -1) {
-    return res.status(404).json({ error: 'Follow relationship not found' });
-  }
-
-  userToUnfollow.followers.splice(followerIndex, 1);
-  follower.following.splice(followingIndex, 1);
-
-  res.status(204).end();
 };
 
 module.exports = {
   getAllUsers,
   getUserById,
-  createUser,
-  updateUser,
-  deleteUser,
-  getUserVideos,
-  getUserFollowers,
   followUser,
-  unfollowUser
+  unfollowUser,
+  getFollowers,
+  getFollowingFeed,
 };
